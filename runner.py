@@ -6,7 +6,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-MODELS = ["llama3.1", "qwen2.5"]
+MODELS = ["llama3.2:1b", "qwen2.5:0.5b"]
 RUNS_PER_CONFIG = 3
 
 # Parameter combinations to test
