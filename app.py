@@ -1,101 +1,250 @@
+
 import streamlit as st
 import ollama
 import pandas as pd
 import os
-from openai import OpenAI
 
-st.set_page_config(page_title="LLM Sampling Analyzer", layout="wide")
+# --------------------------------
+# PAGE CONFIGURATION
+# --------------------------------
 
-# Hosted models (Groq) used when a GROQ_API_KEY secret is set, e.g. on Streamlit Cloud.
-# Locally, without the secret, the app talks to Ollama as before.
-# Groq's free plan no longer serves Llama, so the hosted list uses its free replacements.
-HOSTED_MODELS = {
-    "Qwen 3.8 27B (qwen/qwen3.8-27b)": "qwen/qwen3.8-27b",
-    "GPT-OSS 20B (openai/gpt-oss-20b)": "openai/gpt-oss-20b",
+st.set_page_config(
+    page_title="LLM Sampling Analyzer",
+    page_icon="🔬",
+    layout="wide"
+)
+
+# --------------------------------
+# LOCAL OLLAMA MODELS
+# --------------------------------
+
+LOCAL_MODELS = {
+    "Qwen 2.5 (0.5B)": "qwen2.5:0.5b"
 }
-# Free-plan output-token budget per minute, shared across all runs of one experiment.
-HOSTED_TOKEN_BUDGET = 900
 
-
-def hosted_extra_params(model):
-    # Keep reasoning short so tokens go to the visible answer.
-    if model.startswith("qwen/"):
-        return {"reasoning_effort": "none"}
-    return {"reasoning_effort": "low", "include_reasoning": False}
-
-
-def get_secret(name):
-    try:
-        return st.secrets.get(name) or os.environ.get(name)
-    except Exception:
-        return os.environ.get(name)
-
-
-groq_key = get_secret("GROQ_API_KEY")
-hosted_client = OpenAI(api_key=groq_key, base_url="https://api.groq.com/openai/v1") if groq_key else None
+# --------------------------------
+# APP TITLE
+# --------------------------------
 
 st.title("🔬 LLM Decoding Parameter & Sampling Analysis")
-st.markdown("Evaluate how **Temperature**, **Top-K**, and **Top-P** impact local LLMs (Llama 3.1, Qwen 2.5).")
 
-st.sidebar.header("Controls")
-model_options = list(HOSTED_MODELS) if hosted_client else ["llama3.1", "qwen2.5"]
-model_choice = st.sidebar.selectbox("Model", model_options)
-temperature = st.sidebar.slider("Temperature", 0.0, 1.5, 0.7, 0.1)
-top_k = st.sidebar.slider("Top-K", 1, 100, 40, 1)
-top_p = st.sidebar.slider("Top-P", 0.1, 1.0, 0.9, 0.05)
-runs = st.sidebar.number_input("Generation Runs", min_value=1, max_value=5, value=3)
+st.markdown("""
+This application investigates how **Temperature, Top-K, and Top-P**
+affect the consistency and diversity of Large Language Model outputs.
 
-user_prompt = st.text_area("Test Prompt:", "What is the capital of France?")
+Experiments are performed locally using Ollama.
+""")
 
-if st.button("Run Live Experiment"):
-    if user_prompt.strip():
-        outputs = []
-        if hosted_client:
-            hosted_model = HOSTED_MODELS[model_choice]
-            st.caption(
-                f"Running on hosted model `{hosted_model}` via Groq's free plan. Llama isn't available there, "
-                "and Top-K isn't supported by the hosted API, so it's ignored here."
-            )
-            try:
-                with st.spinner("Generating responses..."):
-                    for _ in range(runs):
-                        res = hosted_client.chat.completions.create(
-                            model=hosted_model,
-                            messages=[{"role": "user", "content": user_prompt}],
-                            temperature=temperature,
-                            top_p=top_p,
-                            max_completion_tokens=HOSTED_TOKEN_BUDGET // runs,
-                            extra_body=hosted_extra_params(hosted_model),
-                        )
-                        outputs.append(res.choices[0].message.content or "_(No answer: hit the length limit for this run.)_")
-            except Exception as e:
-                if getattr(e, "status_code", None) == 429:
-                    st.warning("Groq's free plan allows only a few answers per minute. Wait a minute and try again, or use fewer runs.")
-                else:
-                    st.error(f"The hosted model request failed: {e}")
+st.divider()
+
+# --------------------------------
+# SIDEBAR CONTROLS
+# --------------------------------
+
+st.sidebar.header("⚙️ Experiment Controls")
+
+model_choice = st.sidebar.selectbox(
+    "Select Model",
+    list(LOCAL_MODELS.keys())
+)
+
+model_name = LOCAL_MODELS[model_choice]
+
+temperature = st.sidebar.slider(
+    "Temperature",
+    min_value=0.0,
+    max_value=1.5,
+    value=0.7,
+    step=0.1
+)
+
+top_k = st.sidebar.slider(
+    "Top-K",
+    min_value=1,
+    max_value=100,
+    value=40,
+    step=1
+)
+
+top_p = st.sidebar.slider(
+    "Top-P",
+    min_value=0.1,
+    max_value=1.0,
+    value=0.9,
+    step=0.05
+)
+
+runs = st.sidebar.number_input(
+    "Generation Runs",
+    min_value=1,
+    max_value=5,
+    value=3,
+    step=1
+)
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    f"Running locally with Ollama: {model_name}"
+)
+
+# --------------------------------
+# MODEL CONNECTION CHECK
+# --------------------------------
+
+with st.expander("Model Connection Status"):
+
+    try:
+        available_models = ollama.list()
+
+        installed_models = [
+            model.model for model in available_models.models
+        ]
+
+        if model_name in installed_models:
+            st.success(f"Connected! Model available: {model_name}")
         else:
-            try:
-                with st.spinner("Generating responses..."):
-                    for _ in range(runs):
-                        res = ollama.generate(
-                            model=model_choice,
-                            prompt=user_prompt,
-                            options={"temperature": temperature, "top_k": top_k, "top_p": top_p}
-                        )
-                        outputs.append(res["response"])
-            except (ConnectionError, ollama.ResponseError):
-                st.warning(
-                    "Live experiments need a running Ollama server with the selected model, "
-                    "which isn't available in this hosted demo. Run the app locally with Ollama "
-                    "to generate live responses — the benchmark results below were produced that way."
-                )
+            st.warning(f"{model_name} was not found in Ollama.")
 
-        for idx, out in enumerate(outputs):
-            with st.expander(f"Run {idx + 1}"):
-                st.write(out)
+    except Exception as e:
+        st.error(f"Could not connect to Ollama: {e}")
+
+# --------------------------------
+# USER PROMPT
+# --------------------------------
+
+st.subheader("📝 Experiment Prompt")
+
+user_prompt = st.text_area(
+    "Enter your test prompt:",
+    value="What is the capital of France?",
+    height=120
+)
+
+# --------------------------------
+# RUN LIVE EXPERIMENT
+# --------------------------------
+
+if st.button("🚀 Run Live Experiment", type="primary"):
+
+    if not user_prompt.strip():
+
+        st.warning("Please enter a prompt before running the experiment.")
+
+    else:
+
+        outputs = []
+
+        st.subheader("📌 Generated Responses")
+
+        try:
+
+            with st.spinner("Generating responses using Ollama..."):
+
+                for run_number in range(1, int(runs) + 1):
+
+                    response = ollama.generate(
+                        model=model_name,
+                        prompt=user_prompt,
+                        options={
+                            "temperature": temperature,
+                            "top_k": top_k,
+                            "top_p": top_p
+                        }
+                    )
+
+                    outputs.append(response["response"].strip())
+
+            st.success("Experiment completed successfully!")
+
+            # Display individual responses
+
+            for index, output in enumerate(outputs):
+
+                with st.expander(f"Run {index + 1}", expanded=True):
+
+                    st.write(output)
+
+            # --------------------------------
+            # EXPERIMENT CONFIGURATION SUMMARY
+            # --------------------------------
+
+            st.divider()
+
+            st.subheader("📊 Experiment Configuration")
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric("Temperature", temperature)
+            col2.metric("Top-K", top_k)
+            col3.metric("Top-P", top_p)
+            col4.metric("Total Runs", runs)
+
+        except ConnectionError:
+
+            st.error(
+                "Cannot connect to Ollama. "
+                "Please make sure the Ollama application is running."
+            )
+
+        except ollama.ResponseError as e:
+
+            st.error(f"Ollama model error: {e}")
+
+        except Exception as e:
+
+            st.error(f"An unexpected error occurred: {e}")
+
+# --------------------------------
+# BENCHMARK RESULTS DATASET
+# --------------------------------
+
+st.divider()
+
+st.subheader("📊 Benchmark Results Dataset")
 
 if os.path.exists("experiment_results.csv"):
-    st.markdown("---")
-    st.subheader("📊 Benchmark Results Dataset")
-    df = pd.read_csv("experiment_results.csv")
-    st.dataframe(df)
+
+    try:
+
+        df = pd.read_csv("experiment_results.csv")
+
+        st.dataframe(
+            df,
+            use_container_width=True
+        )
+
+        st.caption(f"Total benchmark records: {len(df)}")
+
+        # Download CSV
+
+        csv_data = df.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            label="📥 Download Benchmark Results",
+            data=csv_data,
+            file_name="experiment_results.csv",
+            mime="text/csv"
+        )
+
+    except Exception as e:
+
+        st.error(f"Could not read benchmark dataset: {e}")
+
+else:
+
+    st.info(
+        "No benchmark dataset found yet. "
+        "Run runner.py to generate experiment_results.csv."
+    )
+
+# --------------------------------
+# FOOTER
+# --------------------------------
+
+st.divider()
+
+st.caption(
+    "LLM Decoding Parameter & Sampling Analysis | "
+    "Local Experiments using Ollama and Qwen 2.5"
+)
