@@ -18,13 +18,33 @@ PARAM_GRID = [
 ]
 
 def calculate_diversity(responses):
-    if len(responses) < 2:
+
+    # Remove empty responses
+    valid_responses = [
+        response.strip()
+        for response in responses
+        if response and response.strip()
+    ]
+
+    # Check if enough responses are available
+    if len(valid_responses) < 2:
         return 0.0
-    vectorizer = TfidfVectorizer().fit_transform(responses)
-    vectors = vectorizer.toarray()
-    sim_matrix = cosine_similarity(vectors)
-    np.fill_diagonal(sim_matrix, np.nan)
-    return float(1.0 - np.nanmean(sim_matrix))
+
+    try:
+        vectorizer = TfidfVectorizer()
+        vectors = vectorizer.fit_transform(valid_responses)
+
+        sim_matrix = cosine_similarity(vectors)
+
+        # Ignore self-similarity
+        np.fill_diagonal(sim_matrix, np.nan)
+
+        diversity = 1.0 - np.nanmean(sim_matrix)
+
+        return float(diversity)
+
+    except ValueError:
+        return 0.0
 
 def run_experiments():
     if not os.path.exists("benchmark_prompts.json"):
