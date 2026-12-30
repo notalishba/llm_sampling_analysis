@@ -19,6 +19,7 @@ st.set_page_config(
 # --------------------------------
 
 LOCAL_MODELS = {
+    "Llama 3.2 (1B)": "llama3.2:1b",
     "Qwen 2.5 (0.5B)": "qwen2.5:0.5b"
 }
 
@@ -32,7 +33,7 @@ st.markdown("""
 This application investigates how **Temperature, Top-K, and Top-P**
 affect the consistency and diversity of Large Language Model outputs.
 
-Experiments are performed locally using Ollama.
+Experiments are performed locally using Ollama with Llama 3.2 and Qwen 2.5.
 """)
 
 st.divider()
@@ -101,10 +102,18 @@ with st.expander("Model Connection Status"):
             model.model for model in available_models.models
         ]
 
+        st.write("Installed Models:")
+
+        for installed_model in installed_models:
+            st.write(f"✅ {installed_model}")
+
         if model_name in installed_models:
-            st.success(f"Connected! Model available: {model_name}")
+            st.success(f"Connected! Selected model: {model_name}")
         else:
-            st.warning(f"{model_name} was not found in Ollama.")
+            st.warning(
+                f"{model_name} was not found in Ollama. "
+                "Please check your installed models."
+            )
 
     except Exception as e:
         st.error(f"Could not connect to Ollama: {e}")
@@ -139,7 +148,9 @@ if st.button("🚀 Run Live Experiment", type="primary"):
 
         try:
 
-            with st.spinner("Generating responses using Ollama..."):
+            with st.spinner(
+                f"Generating responses using {model_choice}..."
+            ):
 
                 for run_number in range(1, int(runs) + 1):
 
@@ -175,10 +186,12 @@ if st.button("🚀 Run Live Experiment", type="primary"):
 
             col1, col2, col3, col4 = st.columns(4)
 
-            col1.metric("Temperature", temperature)
-            col2.metric("Top-K", top_k)
-            col3.metric("Top-P", top_p)
-            col4.metric("Total Runs", runs)
+            col1.metric("Selected Model", model_choice)
+            col2.metric("Temperature", temperature)
+            col3.metric("Top-K", top_k)
+            col4.metric("Top-P", top_p)
+
+            st.caption(f"Total generation runs: {runs}")
 
         except ConnectionError:
 
@@ -246,5 +259,5 @@ st.divider()
 
 st.caption(
     "LLM Decoding Parameter & Sampling Analysis | "
-    "Local Experiments using Ollama and Qwen 2.5"
+    "Local Experiments using Llama 3.2 and Qwen 2.5 via Ollama"
 )
